@@ -1,4 +1,3 @@
-cat << 'EOF' > ~/JarvisApp/app/src/main/java/com/jarvis/assistant/JarvisAccessibilityService.kt
 package com.jarvis.assistant
 
 import android.accessibilityservice.AccessibilityService
@@ -43,7 +42,6 @@ class JarvisAccessibilityService : AccessibilityService() {
         if (instance == this) instance = null
     }
 
-    // 1. SEE: Screen ke sabhi text, tabs aur buttons ki list nikalna
     fun getScreenUiTree(): String {
         val root = rootInActiveWindow ?: return "Screen empty"
         val sb = StringBuilder()
@@ -64,7 +62,6 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
-    // 2. ACT: Screen par kisi bhi text/tab ko dhoondhkar tap karna
     fun tapByText(targetText: String, onDone: (Boolean) -> Unit) {
         val root = rootInActiveWindow ?: run { onDone(false); return }
         val node = findNodeByText(root, targetText.lowercase())
@@ -89,7 +86,6 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
-    // 3. ACT: Exact (x, y) par Speed ke hisaab se tap karna
     fun tapAt(x: Float, y: Float, onComplete: () -> Unit = {}) {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
@@ -102,7 +98,6 @@ class JarvisAccessibilityService : AccessibilityService() {
         }, null)
     }
 
-    // 4. TYPE: Active text box mein text type karna
     fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
@@ -112,7 +107,6 @@ class JarvisAccessibilityService : AccessibilityService() {
         return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    // 5. CALL PICK: Incoming call uthana
     @Suppress("MissingPermission")
     fun answerIncomingCall(): Boolean {
         return try {
@@ -128,7 +122,6 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
-    // 6. FAST SHORTCUTS: Bina screen click kiye seedha kaam
     fun runShortcut(action: String, target: String): Boolean {
         return try {
             when (action.uppercase()) {
@@ -175,4 +168,3 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 }
-EOF

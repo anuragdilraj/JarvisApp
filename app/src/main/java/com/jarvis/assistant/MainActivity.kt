@@ -1,4 +1,3 @@
-cat << 'EOF' > ~/JarvisApp/app/src/main/java/com/jarvis/assistant/MainActivity.kt
 package com.jarvis.assistant
 
 import android.Manifest
@@ -25,7 +24,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
 
-        // Simple dark UI
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -163,4 +161,3 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onDestroy()
     }
 }
-EOF
