@@ -16,6 +16,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -24,9 +25,17 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
@@ -38,6 +47,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var isWakeModeOn = false
     private var waitingForCommand = false
+    private var isRestartScheduled = false
     private val REQ_VOICE = 101
     private val handler = Handler(Looper.getMainLooper())
 
@@ -52,20 +62,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(56, 64, 56, 64)
+            setPadding(56, 60, 56, 60)
         }
 
-        // Custom JARVIS Logo (Opacity reflects Accessibility status)
         logoView = ImageView(this).apply {
             setImageResource(R.drawable.ic_jarvis_logo)
-            layoutParams = LinearLayout.LayoutParams(240, 240).apply {
-                bottomMargin = 24
+            layoutParams = LinearLayout.LayoutParams(220, 220).apply {
+                bottomMargin = 20
             }
             setOnClickListener { startVoiceInput() }
         }
 
         val titleText = TextView(this).apply {
-            text = "J.A.R.V.I.S v3.0"
+            text = "J.A.R.V.I.S v4.0"
             textSize = 26f
             setTextColor(Color.parseColor("#00E5FF"))
             gravity = Gravity.CENTER
@@ -76,7 +85,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 15f
             setTextColor(Color.parseColor("#B0BEC5"))
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 36)
+            setPadding(0, 12, 0, 32)
         }
 
         fun makeBtn(label: String, bgHex: String = "#1B263B", onClick: () -> Unit): Button {
@@ -87,7 +96,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 20 }
+                ).apply { bottomMargin = 18 }
                 setOnClickListener { onClick() }
             }
         }
@@ -100,7 +109,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
-        val voiceBtn = makeBtn("🔐  SET JARVIS VOICE (LOCK)", "#1B263B") { showVoiceSetupDialog() }
+        val apiBtn = makeBtn("🔑  SET PRIVATE GEMINI API KEY", "#1B263B") { showApiKeyDialog() }
+
+        val voiceBtn = makeBtn("🔐  SET OWNER NAME / VOICE", "#1B263B") { showVoiceSetupDialog() }
 
         val updateBtn = makeBtn("⬇️  CHECK FOR UPDATES", "#1B263B") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/anuragdilraj/JarvisApp/actions")))
@@ -110,7 +121,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val speedRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 12)
+            setPadding(0, 10, 0, 18)
         }
 
         listOf(WorkSpeed.SLOW, WorkSpeed.MEDIUM, WorkSpeed.FAST).forEach { speed ->
@@ -138,6 +149,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         layout.addView(wakeBtn)
         layout.addView(accBtn)
         layout.addView(speedRow)
+        layout.addView(apiBtn)
         layout.addView(voiceBtn)
         layout.addView(updateBtn)
         scroll.addView(layout)
@@ -152,7 +164,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         updateAccessibilityStatusUI()
     }
 
-    // Dynamic Green Status + Floating/Logo Opacity (ON = 1.0 bright, OFF = 0.35 faded)
     private fun updateAccessibilityStatusUI() {
         val isEnabled = JarvisAccessibilityService.instance != null
         if (isEnabled) {
@@ -166,8 +177,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun showApiKeyDialog() {
+        val prefs = getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
+        val input = EditText(this).apply {
+            hint = "Paste Gemini API Key here"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(prefs.getString("gemini_key", ""))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Private Gemini API Key")
+            .setMessage("Yeh key sirf aapke phone mein save rahegi, kahin share nahi hogi.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val key = input.text.toString().trim()
+                prefs.edit().putString("gemini_key", key).apply()
+                statusText.text = if (key.isNotEmpty()) "API Key saved privately!" else "API Key cleared"
+                speak(if (key.isNotEmpty()) "API key save ho gaya." else "API key hata diya gaya.")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun getApiKey(): String {
+        return getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
+            .getString("gemini_key", "") ?: ""
+    }
+
     private fun showVoiceSetupDialog() {
-        val prefs = getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
         val currentName = prefs.getString("owner_name", "Malik") ?: "Malik"
         val input = EditText(this).apply { setText(currentName) }
         AlertDialog.Builder(this)
@@ -185,64 +222,100 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun getOwnerName(): String {
-        return getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
+        return getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
             .getString("owner_name", "Malik") ?: "Malik"
     }
 
     private fun toggleWakeMode() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissionsIfNeeded()
+            speak("Mic permission allow karein.")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            statusText.text = "Voice recognition unavailable"
+            speak("Is phone par continuous voice recognition available nahi hai.")
+            return
+        }
+
         isWakeModeOn = !isWakeModeOn
+        waitingForCommand = false
         if (isWakeModeOn) {
             wakeBtn.text = "👂  'HEY JARVIS' MODE: ON"
             wakeBtn.setBackgroundColor(Color.parseColor("#2E7D32"))
             statusText.text = "Listening for 'Hey Jarvis'..."
-            startContinuousListening()
+            speak("Hey Jarvis mode on hai.")
+            scheduleListen(1200)
         } else {
             wakeBtn.text = "👂  START 'HEY JARVIS' MODE"
             wakeBtn.setBackgroundColor(Color.parseColor("#1B263B"))
+            handler.removeCallbacksAndMessages(null)
             speechRecognizer?.destroy()
             speechRecognizer = null
             statusText.text = "Wake mode stopped"
         }
     }
 
+    private fun scheduleListen(delayMs: Long) {
+        if (!isWakeModeOn || isRestartScheduled) return
+        isRestartScheduled = true
+        handler.postDelayed({
+            isRestartScheduled = false
+            startContinuousListening()
+        }, delayMs)
+    }
+
     private fun startContinuousListening() {
         if (!isWakeModeOn) return
-        speechRecognizer?.destroy()
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) {
-                    if (isWakeModeOn) handler.postDelayed({ startContinuousListening() }, 600)
+        try {
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                    setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {
+                            statusText.text = if (waitingForCommand) "Bolिये, kya kaam hai?" else "Listening for 'Hey Jarvis'..."
+                        }
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onError(error: Int) {
+                            scheduleListen(900)
+                        }
+                        override fun onResults(results: Bundle?) {
+                            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()?.lowercase()?.trim() ?: ""
+                            if (spoken.isNotEmpty()) {
+                                statusText.text = "Heard: $spoken"
+                                if (waitingForCommand) {
+                                    waitingForCommand = false
+                                    handleQuickCommand(spoken)
+                                    scheduleListen(2200)
+                                    return
+                                } else if (spoken.contains("hey jarvis") || spoken.contains("jarvis") || spoken.contains("जार्विस")) {
+                                    waitingForCommand = true
+                                    speak("Kya kare ${getOwnerName()}?")
+                                    scheduleListen(1800)
+                                    return
+                                }
+                            }
+                            scheduleListen(800)
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
                 }
-                override fun onResults(results: Bundle?) {
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.lowercase() ?: ""
-                    statusText.text = "Heard: $spoken"
+            }
 
-                    if (waitingForCommand) {
-                        waitingForCommand = false
-                        handleQuickCommand(spoken)
-                    } else if (spoken.contains("hey jarvis") || spoken.contains("jarvis")) {
-                        waitingForCommand = true
-                        speak("Kya kare ${getOwnerName()}?")
-                    }
-
-                    if (isWakeModeOn) handler.postDelayed({ startContinuousListening() }, 1200)
-                }
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            speechRecognizer?.startListening(intent)
+        } catch (e: Exception) {
+            statusText.text = "Mic error: retry..."
+            scheduleListen(1500)
         }
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-        }
-        speechRecognizer?.startListening(intent)
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -264,7 +337,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
             putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS sun raha hai...")
         }
-        startActivityForResult(intent, REQ_VOICE)
+        try {
+            startActivityForResult(intent, REQ_VOICE)
+        } catch (e: Exception) {
+            speak("Mic open nahi ho paya.")
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -289,14 +366,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 speak("Opening $label in browser")
                 true
             } else {
-                speak("$label installed nahi mila")
+                speak("$label installed nahi mila, open nahi ho paya.")
                 false
             }
         } catch (e: Exception) {
-            if (fallbackUrl != null) {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                true
-            } else false
+            speak("$label open nahi ho paya.")
+            false
         }
     }
 
@@ -327,7 +402,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 4. Open Apps (Fixed with QUERY_ALL_PACKAGES + browser fallback)
+        // 4. Open Apps
         if (cmd.contains("open") || cmd.contains("kholo") || cmd.contains("chalu")) {
             when {
                 cmd.contains("youtube") -> { openAppSmart("com.google.android.youtube", "https://m.youtube.com", "YouTube"); return }
@@ -337,43 +412,123 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 cmd.contains("termux") -> { openAppSmart("com.termux", null, "Termux"); return }
                 cmd.contains("telegram") -> { openAppSmart("org.telegram.messenger", null, "Telegram"); return }
                 cmd.contains("settings") -> { startActivity(Intent(Settings.ACTION_SETTINGS)); speak("Opening Settings"); return }
+                else -> {
+                    speak("Yeh app open nahi ho paya.")
+                    statusText.text = "App not recognized: $cmd"
+                    return
+                }
             }
         }
 
-        // 5. Accessibility Actions
-        if (service == null) {
-            speak("Please enable Accessibility Service first.")
+        // 5. Google search shortcut
+        if (cmd.startsWith("search ")) {
+            val query = cmd.removePrefix("search ").trim()
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            speak("Google par search kar raha hoon.")
             return
         }
 
-        when {
-            cmd.contains("call pick") || cmd.contains("answer") -> {
-                service.runShortcut("PICK_CALL", "")
-                speak("Picking up call.")
-            }
-            cmd.contains("home") -> {
-                service.runShortcut("HOME", "")
-                speak("Going home.")
-            }
-            cmd.contains("back") -> {
-                service.runShortcut("BACK", "")
-            }
-            cmd.contains("wifi") -> {
-                service.runShortcut("OPEN_SETTINGS", "wifi")
-                speak("Opening Wi-Fi settings.")
-            }
-            cmd.contains("bluetooth") -> {
-                service.runShortcut("OPEN_SETTINGS", "bluetooth")
-                speak("Opening Bluetooth settings.")
-            }
-            cmd.startsWith("tap ") -> {
-                val target = cmd.removePrefix("tap ").trim()
+        // 6. Accessibility Actions
+        if (cmd.contains("call pick") || cmd.contains("answer")) {
+            if (service != null && service.runShortcut("PICK_CALL", "")) speak("Call pick kar liya.")
+            else speak("Call pick nahi ho paya.")
+            return
+        }
+        if (cmd.contains("home")) {
+            if (service != null && service.runShortcut("HOME", "")) speak("Going home.")
+            else speak("Home par nahi ja paya, Accessibility on karein.")
+            return
+        }
+        if (cmd.contains("back")) {
+            if (service != null && service.runShortcut("BACK", "")) return
+            else { speak("Back nahi ho paya, Accessibility on karein."); return }
+        }
+        if (cmd.contains("wifi")) {
+            if (service != null && service.runShortcut("OPEN_SETTINGS", "wifi")) speak("Opening Wi-Fi settings.")
+            else speak("Wi-Fi settings nahi khul paya.")
+            return
+        }
+        if (cmd.contains("bluetooth")) {
+            if (service != null && service.runShortcut("OPEN_SETTINGS", "bluetooth")) speak("Opening Bluetooth settings.")
+            else speak("Bluetooth settings nahi khul paya.")
+            return
+        }
+        if (cmd.startsWith("tap ")) {
+            val target = cmd.removePrefix("tap ").trim()
+            if (service == null) {
+                speak("Tap nahi ho paya, pehle Accessibility on karein.")
+            } else {
                 service.tapByText(target) { ok ->
-                    if (ok) speak("Tapped $target") else speak("Could not find $target")
+                    if (ok) speak("Tapped $target") else speak("$target screen par nahi mila, tap nahi hua.")
                 }
             }
-            else -> {
-                speak("Command received: $cmd")
+            return
+        }
+
+        // 7. Ask Gemini AI for general questions (uses Private Key saved on phone)
+        askGemini(cmd)
+    }
+
+    private fun askGemini(question: String) {
+        val apiKey = getApiKey()
+        if (apiKey.isEmpty()) {
+            statusText.text = "API Key not set"
+            speak("Iska jawab dene ke liye pehle Set Private Gemini API Key mein apna key save karein.")
+            return
+        }
+
+        statusText.text = "Thinking..."
+        thread {
+            try {
+                val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey")
+                val conn = (endpoint.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 10000
+                    readTimeout = 12000
+                    doOutput = true
+                }
+
+                val body = JSONObject().apply {
+                    put("contents", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("parts", JSONArray().apply {
+                                put(JSONObject().apply {
+                                    put("text", "Reply in short, clear Hinglish (1-2 sentences max) suitable for voice output. If you cannot do the task directly, clearly say 'Nahi ho payega'. User said: $question")
+                                })
+                            })
+                        })
+                    })
+                }
+
+                OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+
+                val code = conn.responseCode
+                if (code == 200) {
+                    val responseText = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                    val json = JSONObject(responseText)
+                    val reply = json.getJSONArray("candidates")
+                        .getJSONObject(0)
+                        .getJSONObject("content")
+                        .getJSONArray("parts")
+                        .getJSONObject(0)
+                        .getString("text")
+                        .trim()
+                    runOnUiThread {
+                        statusText.text = reply
+                        speak(reply)
+                    }
+                } else {
+                    runOnUiThread {
+                        statusText.text = "AI error ($code)"
+                        speak("Yeh kaam abhi nahi ho paya, internet ya API key check karein.")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text = "Failed: ${e.message?.take(30)}"
+                    speak("Yeh kaam nahi hua, connection check karein.")
+                }
             }
         }
     }
@@ -414,6 +569,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         isWakeModeOn = false
+        handler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         tts.shutdown()
         super.onDestroy()
