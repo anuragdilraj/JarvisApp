@@ -1,4 +1,3 @@
-cat << 'EOF' > ~/JarvisApp/app/src/main/AndroidManifest.xml
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.jarvis.assistant">
@@ -42,4 +41,3 @@ cat << 'EOF' > ~/JarvisApp/app/src/main/AndroidManifest.xml
 
     </application>
 </manifest>
-EOF
