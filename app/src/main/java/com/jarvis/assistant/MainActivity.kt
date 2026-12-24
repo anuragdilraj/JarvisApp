@@ -353,6 +353,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun openAppByName(appName: String): Boolean {
+        val pm = packageManager
+        val apps = pm.getInstalledApplications(0)
+        for (app in apps) {
+            val label = pm.getApplicationLabel(app).toString().lowercase()
+            if (label.contains(appName)) {
+                val launch = pm.getLaunchIntentForPackage(app.packageName)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    speak("Opening $label")
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private fun openAppSmart(pkg: String, fallbackUrl: String? = null, label: String = "app"): Boolean {
         return try {
             val intent = packageManager.getLaunchIntentForPackage(pkg)
@@ -412,9 +430,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 cmd.contains("termux") -> { openAppSmart("com.termux", null, "Termux"); return }
                 cmd.contains("telegram") -> { openAppSmart("org.telegram.messenger", null, "Telegram"); return }
                 cmd.contains("settings") -> { startActivity(Intent(Settings.ACTION_SETTINGS)); speak("Opening Settings"); return }
+                cmd.contains("flipkart") -> { openAppSmart("com.flipkart.android", "https://www.flipkart.com", "Flipkart"); return }
                 else -> {
+                    val query = cmd.replace("open", "").replace("kholo", "").replace("chalu", "").replace("karo", "").trim()
+                    if (query.isNotEmpty() && openAppByName(query)) return
                     speak("Yeh app open nahi ho paya.")
-                    statusText.text = "App not recognized: $cmd"
+                    statusText.text = "App not recognized: $query"
                     return
                 }
             }
@@ -480,56 +501,72 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         statusText.text = "Thinking..."
         thread {
             try {
-                val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/interactions")
                 val conn = (endpoint.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-goog-api-key", apiKey)
                     connectTimeout = 10000
-                    readTimeout = 12000
+                    readTimeout = 15000
                     doOutput = true
                 }
 
                 val body = JSONObject().apply {
-                    put("contents", JSONArray().apply {
-                        put(JSONObject().apply {
-                            put("parts", JSONArray().apply {
-                                put(JSONObject().apply {
-                                    put("text", "Reply in short, clear Hinglish (1-2 sentences max) suitable for voice output. If you cannot do the task directly, clearly say 'Nahi ho payega'. User said: $question")
-                                })
-                            })
-                        })
-                    })
+                    put("model", "gemini-4-hydrogen")
+                    put("input", "Reply in short, clear Hinglish (1-2 sentences max) suitable for voice output. If you cannot do the task directly, clearly say 'Nahi ho payega'. User said: $question")
                 }
 
                 OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
 
                 val code = conn.responseCode
-                if (code == 200) {
-                    val responseText = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-                    val json = JSONObject(responseText)
-                    val reply = json.getJSONArray("candidates")
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val responseText = if (stream != null) BufferedReader(InputStreamReader(stream)).use { it.readText() } else ""
+
+                if (code in 200..299) {
+                    val reply = extractReplyText(responseText)
+                    runOnUiThread {
+                        statusText.text = reply
+                        speak(reply)
+                    }
+                } else {
+                    val shortErr = responseText.take(80).replace("\n", " ")
+                    runOnUiThread {
+                        statusText.text = "AI error ($code): $shortErr"
+                        speak("Yeh kaam abhi nahi ho paya, error $code.")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text = "Failed: ${e.message?.take(40)}"
+                    speak("Yeh kaam nahi hua, connection check karein.")
+                }
+            }
+        }
+    }
+
+    private fun extractReplyText(raw: String): String {
+        return try {
+            val json = JSONObject(raw)
+            when {
+                json.has("output_text") -> json.getString("output_text").trim()
+                json.has("text") -> json.getString("text").trim()
+                json.has("outputs") -> {
+                    val arr = json.getJSONArray("outputs")
+                    arr.getJSONObject(arr.length() - 1).optString("text", raw.take(120)).trim()
+                }
+                json.has("candidates") -> {
+                    json.getJSONArray("candidates")
                         .getJSONObject(0)
                         .getJSONObject("content")
                         .getJSONArray("parts")
                         .getJSONObject(0)
                         .getString("text")
                         .trim()
-                    runOnUiThread {
-                        statusText.text = reply
-                        speak(reply)
-                    }
-                } else {
-                    runOnUiThread {
-                        statusText.text = "AI error ($code)"
-                        speak("Yeh kaam abhi nahi ho paya, internet ya API key check karein.")
-                    }
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    statusText.text = "Failed: ${e.message?.take(30)}"
-                    speak("Yeh kaam nahi hua, connection check karein.")
-                }
+                else -> raw.take(120)
             }
+        } catch (e: Exception) {
+            raw.take(120)
         }
     }
 
