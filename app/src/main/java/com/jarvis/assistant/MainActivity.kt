@@ -2,9 +2,12 @@ package com.jarvis.assistant
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,8 +17,12 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,6 +32,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private lateinit var tts: TextToSpeech
     private lateinit var statusText: TextView
+    private lateinit var logoView: ImageView
     private lateinit var accBtn: Button
     private lateinit var wakeBtn: Button
     private var speechRecognizer: SpeechRecognizer? = null
@@ -37,47 +45,83 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
 
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0F1C"))
+        }
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 48, 48, 48)
-            setBackgroundColor(Color.parseColor("#121212"))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(56, 64, 56, 64)
         }
 
-        statusText = TextView(this).apply {
-            text = "JARVIS v2 Ready\nSpeed: ${JarvisAccessibilityService.currentSpeed}"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 40)
-        }
-
-        val micBtn = Button(this).apply {
-            text = "Speak Command"
+        // Custom JARVIS Logo (Opacity reflects Accessibility status)
+        logoView = ImageView(this).apply {
+            setImageResource(R.drawable.ic_jarvis_logo)
+            layoutParams = LinearLayout.LayoutParams(240, 240).apply {
+                bottomMargin = 24
+            }
             setOnClickListener { startVoiceInput() }
         }
 
-        wakeBtn = Button(this).apply {
-            text = "Start 'Hey Jarvis' Mode"
-            setOnClickListener { toggleWakeMode() }
+        val titleText = TextView(this).apply {
+            text = "J.A.R.V.I.S v3.0"
+            textSize = 26f
+            setTextColor(Color.parseColor("#00E5FF"))
+            gravity = Gravity.CENTER
         }
 
-        accBtn = Button(this).apply {
-            text = "Enable Accessibility Service"
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        statusText = TextView(this).apply {
+            text = "Ready • Speed: ${JarvisAccessibilityService.currentSpeed}"
+            textSize = 15f
+            setTextColor(Color.parseColor("#B0BEC5"))
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 36)
+        }
+
+        fun makeBtn(label: String, bgHex: String = "#1B263B", onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor(bgHex))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 20 }
+                setOnClickListener { onClick() }
             }
+        }
+
+        val micBtn = makeBtn("🎤  SPEAK COMMAND", "#00838F") { startVoiceInput() }
+
+        wakeBtn = makeBtn("👂  START 'HEY JARVIS' MODE", "#1B263B") { toggleWakeMode() }
+
+        accBtn = makeBtn("♿  ENABLE ACCESSIBILITY (OFF)", "#424242") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        val voiceBtn = makeBtn("🔐  SET JARVIS VOICE (LOCK)", "#1B263B") { showVoiceSetupDialog() }
+
+        val updateBtn = makeBtn("⬇️  CHECK FOR UPDATES", "#1B263B") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/anuragdilraj/JarvisApp/actions")))
+            speak("Opening GitHub updates page.")
         }
 
         val speedRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 30, 0, 0)
+            setPadding(0, 12, 0, 12)
         }
 
         listOf(WorkSpeed.SLOW, WorkSpeed.MEDIUM, WorkSpeed.FAST).forEach { speed ->
             val btn = Button(this).apply {
                 text = speed.name
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#263238"))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 8
+                    marginStart = 8
+                }
                 setOnClickListener {
                     JarvisAccessibilityService.currentSpeed = speed
                     statusText.text = "Speed set to ${speed.name}"
@@ -87,47 +131,74 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speedRow.addView(btn)
         }
 
+        layout.addView(logoView)
+        layout.addView(titleText)
         layout.addView(statusText)
         layout.addView(micBtn)
         layout.addView(wakeBtn)
         layout.addView(accBtn)
         layout.addView(speedRow)
-        setContentView(layout)
+        layout.addView(voiceBtn)
+        layout.addView(updateBtn)
+        scroll.addView(layout)
+        setContentView(scroll)
 
         requestPermissionsIfNeeded()
-        updateAccessibilityButton()
+        updateAccessibilityStatusUI()
     }
 
     override fun onResume() {
         super.onResume()
-        updateAccessibilityButton()
+        updateAccessibilityStatusUI()
     }
 
-    private fun updateAccessibilityButton() {
+    // Dynamic Green Status + Floating/Logo Opacity (ON = 1.0 bright, OFF = 0.35 faded)
+    private fun updateAccessibilityStatusUI() {
         val isEnabled = JarvisAccessibilityService.instance != null
         if (isEnabled) {
-            accBtn.text = "Accessibility Service: ON"
+            accBtn.text = "✅  ACCESSIBILITY SERVICE: ON"
             accBtn.setBackgroundColor(Color.parseColor("#2E7D32"))
-            accBtn.setTextColor(Color.WHITE)
+            logoView.alpha = 1.0f
         } else {
-            accBtn.text = "Enable Accessibility Service (OFF)"
+            accBtn.text = "♿  ENABLE ACCESSIBILITY (OFF)"
             accBtn.setBackgroundColor(Color.parseColor("#424242"))
-            accBtn.setTextColor(Color.WHITE)
+            logoView.alpha = 0.35f
         }
+    }
+
+    private fun showVoiceSetupDialog() {
+        val prefs = getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
+        val currentName = prefs.getString("owner_name", "Malik") ?: "Malik"
+        val input = EditText(this).apply { setText(currentName) }
+        AlertDialog.Builder(this)
+            .setTitle("Owner Profile & Voice Name")
+            .setMessage("Apna naam likhein jisse JARVIS aapko bulayega:")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = input.text.toString().trim().ifEmpty { "Malik" }
+                prefs.edit().putString("owner_name", newName).apply()
+                speak("Namaste $newName, profile save ho gaya.")
+                statusText.text = "Owner set: $newName"
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun getOwnerName(): String {
+        return getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
+            .getString("owner_name", "Malik") ?: "Malik"
     }
 
     private fun toggleWakeMode() {
         isWakeModeOn = !isWakeModeOn
         if (isWakeModeOn) {
-            wakeBtn.text = "'Hey Jarvis' Mode: ON"
+            wakeBtn.text = "👂  'HEY JARVIS' MODE: ON"
             wakeBtn.setBackgroundColor(Color.parseColor("#2E7D32"))
-            wakeBtn.setTextColor(Color.WHITE)
             statusText.text = "Listening for 'Hey Jarvis'..."
             startContinuousListening()
         } else {
-            wakeBtn.text = "Start 'Hey Jarvis' Mode"
-            wakeBtn.setBackgroundColor(Color.parseColor("#424242"))
-            wakeBtn.setTextColor(Color.WHITE)
+            wakeBtn.text = "👂  START 'HEY JARVIS' MODE"
+            wakeBtn.setBackgroundColor(Color.parseColor("#1B263B"))
             speechRecognizer?.destroy()
             speechRecognizer = null
             statusText.text = "Wake mode stopped"
@@ -145,7 +216,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onError(error: Int) {
-                    if (isWakeModeOn) handler.postDelayed({ startContinuousListening() }, 500)
+                    if (isWakeModeOn) handler.postDelayed({ startContinuousListening() }, 600)
                 }
                 override fun onResults(results: Bundle?) {
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -157,7 +228,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         handleQuickCommand(spoken)
                     } else if (spoken.contains("hey jarvis") || spoken.contains("jarvis")) {
                         waitingForCommand = true
-                        speak("Kya kare malik?")
+                        speak("Kya kare ${getOwnerName()}?")
                     }
 
                     if (isWakeModeOn) handler.postDelayed({ startContinuousListening() }, 1200)
@@ -205,6 +276,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun openAppSmart(pkg: String, fallbackUrl: String? = null, label: String = "app"): Boolean {
+        return try {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                speak("Opening $label")
+                true
+            } else if (fallbackUrl != null) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                speak("Opening $label in browser")
+                true
+            } else {
+                speak("$label installed nahi mila")
+                false
+            }
+        } catch (e: Exception) {
+            if (fallbackUrl != null) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } else false
+        }
+    }
+
     private fun handleQuickCommand(cmd: String) {
         val service = JarvisAccessibilityService.instance
 
@@ -224,7 +319,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 3. Simple Calculator
+        // 3. Calculator
         val mathAnswer = tryCalculate(cmd)
         if (mathAnswer != null) {
             statusText.text = "Answer: $mathAnswer"
@@ -232,32 +327,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 4. Open Apps (YouTube, WhatsApp, Instagram, etc.)
-        if (cmd.contains("open") || cmd.contains("kholo")) {
-            val appPkg = when {
-                cmd.contains("youtube") -> "com.google.android.youtube"
-                cmd.contains("whatsapp") -> "com.whatsapp"
-                cmd.contains("instagram") -> "com.instagram.android"
-                cmd.contains("chrome") -> "com.android.chrome"
-                cmd.contains("termux") -> "com.termux"
-                cmd.contains("settings") -> "com.android.settings"
-                cmd.contains("camera") -> "com.android.camera"
-                cmd.contains("telegram") -> "org.telegram.messenger"
-                else -> null
-            }
-            if (appPkg != null) {
-                val launch = packageManager.getLaunchIntentForPackage(appPkg)
-                if (launch != null) {
-                    startActivity(launch)
-                    speak("Opening app")
-                } else {
-                    speak("App installed nahi mila")
-                }
-                return
+        // 4. Open Apps (Fixed with QUERY_ALL_PACKAGES + browser fallback)
+        if (cmd.contains("open") || cmd.contains("kholo") || cmd.contains("chalu")) {
+            when {
+                cmd.contains("youtube") -> { openAppSmart("com.google.android.youtube", "https://m.youtube.com", "YouTube"); return }
+                cmd.contains("whatsapp") -> { openAppSmart("com.whatsapp", null, "WhatsApp"); return }
+                cmd.contains("instagram") -> { openAppSmart("com.instagram.android", "https://instagram.com", "Instagram"); return }
+                cmd.contains("chrome") -> { openAppSmart("com.android.chrome", "https://google.com", "Chrome"); return }
+                cmd.contains("termux") -> { openAppSmart("com.termux", null, "Termux"); return }
+                cmd.contains("telegram") -> { openAppSmart("org.telegram.messenger", null, "Telegram"); return }
+                cmd.contains("settings") -> { startActivity(Intent(Settings.ACTION_SETTINGS)); speak("Opening Settings"); return }
             }
         }
 
-        // 5. Accessibility shortcuts
+        // 5. Accessibility Actions
         if (service == null) {
             speak("Please enable Accessibility Service first.")
             return
