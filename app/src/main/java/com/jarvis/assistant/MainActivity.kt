@@ -74,7 +74,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         val titleText = TextView(this).apply {
-            text = "J.A.R.V.I.S v4.0"
+            text = "J.A.R.V.I.S v4.5"
             textSize = 26f
             setTextColor(Color.parseColor("#00E5FF"))
             gravity = Gravity.CENTER
@@ -110,9 +110,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         val apiBtn = makeBtn("🔑  SET PRIVATE GEMINI API KEY", "#1B263B") { showApiKeyDialog() }
-
-        val voiceBtn = makeBtn("🔐  SET OWNER NAME / VOICE", "#1B263B") { showVoiceSetupDialog() }
-
+        val voiceBtn = makeBtn("🔐  SET OWNER NAME", "#1B263B") { showOwnerNameDialog() }
+        val ttsVoiceBtn = makeBtn("🗣️  CHANGE AI VOICE", "#1B263B") { showTtsVoiceDialog() }
         val updateBtn = makeBtn("⬇️  CHECK FOR UPDATES", "#1B263B") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/anuragdilraj/JarvisApp/actions")))
             speak("Opening GitHub updates page.")
@@ -151,6 +150,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         layout.addView(speedRow)
         layout.addView(apiBtn)
         layout.addView(voiceBtn)
+        layout.addView(ttsVoiceBtn)
         layout.addView(updateBtn)
         scroll.addView(layout)
         setContentView(scroll)
@@ -194,6 +194,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 statusText.text = if (key.isNotEmpty()) "API Key saved privately!" else "API Key cleared"
                 speak(if (key.isNotEmpty()) "API key save ho gaya." else "API key hata diya gaya.")
             }
+            .setNeutralButton("Test Key") { _, _ ->
+                val key = input.text.toString().trim()
+                if (key.isNotEmpty()) {
+                    prefs.edit().putString("gemini_key", key).apply()
+                    askGemini("Say 'API key working' in 3 words.")
+                } else {
+                    speak("Pehle API key paste karein.")
+                }
+            }
             .setNegativeButton("Cancel", null)
             .show()
     }
@@ -203,12 +212,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .getString("gemini_key", "") ?: ""
     }
 
-    private fun showVoiceSetupDialog() {
+    private fun showOwnerNameDialog() {
         val prefs = getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
         val currentName = prefs.getString("owner_name", "Malik") ?: "Malik"
         val input = EditText(this).apply { setText(currentName) }
         AlertDialog.Builder(this)
-            .setTitle("Owner Profile & Voice Name")
+            .setTitle("Owner Profile Name")
             .setMessage("Apna naam likhein jisse JARVIS aapko bulayega:")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
@@ -216,6 +225,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 prefs.edit().putString("owner_name", newName).apply()
                 speak("Namaste $newName, profile save ho gaya.")
                 statusText.text = "Owner set: $newName"
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showTtsVoiceDialog() {
+        val available = tts.voices?.filter { it.locale.language == "en" || it.locale.language == "hi" }
+            ?.sortedBy { it.name } ?: emptyList()
+        if (available.isEmpty()) {
+            speak("Is phone par extra voices nahi mili.")
+            return
+        }
+        val names = available.map { "${it.locale.displayName} (${it.name})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Select JARVIS Voice")
+            .setItems(names) { _, which ->
+                val chosen = available[which]
+                tts.voice = chosen
+                getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
+                    .edit().putString("tts_voice_name", chosen.name).apply()
+                statusText.text = "Voice: ${chosen.name}"
+                speak("Namaste, ab main is awaaz mein bolunga.")
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -272,14 +303,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                     setRecognitionListener(object : RecognitionListener {
                         override fun onReadyForSpeech(params: Bundle?) {
-                            statusText.text = if (waitingForCommand) "Bolिये, kya kaam hai?" else "Listening for 'Hey Jarvis'..."
+                            statusText.text = if (waitingForCommand) "Boliye, kya kaam hai?" else "Listening for 'Hey Jarvis'..."
                         }
                         override fun onBeginningOfSpeech() {}
                         override fun onRmsChanged(rmsdB: Float) {}
                         override fun onBufferReceived(buffer: ByteArray?) {}
                         override fun onEndOfSpeech() {}
                         override fun onError(error: Int) {
-                            scheduleListen(900)
+                            scheduleListen(1000)
                         }
                         override fun onResults(results: Bundle?) {
                             val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -289,7 +320,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 if (waitingForCommand) {
                                     waitingForCommand = false
                                     handleQuickCommand(spoken)
-                                    scheduleListen(2200)
+                                    scheduleListen(2400)
                                     return
                                 } else if (spoken.contains("hey jarvis") || spoken.contains("jarvis") || spoken.contains("जार्विस")) {
                                     waitingForCommand = true
@@ -298,7 +329,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                     return
                                 }
                             }
-                            scheduleListen(800)
+                            scheduleListen(900)
                         }
                         override fun onPartialResults(partialResults: Bundle?) {}
                         override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -420,22 +451,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 4. Open Apps
+        // 4. Open Any Installed App
         if (cmd.contains("open") || cmd.contains("kholo") || cmd.contains("chalu")) {
             when {
                 cmd.contains("youtube") -> { openAppSmart("com.google.android.youtube", "https://m.youtube.com", "YouTube"); return }
                 cmd.contains("whatsapp") -> { openAppSmart("com.whatsapp", null, "WhatsApp"); return }
                 cmd.contains("instagram") -> { openAppSmart("com.instagram.android", "https://instagram.com", "Instagram"); return }
+                cmd.contains("flipkart") -> { openAppSmart("com.flipkart.android", "https://www.flipkart.com", "Flipkart"); return }
                 cmd.contains("chrome") -> { openAppSmart("com.android.chrome", "https://google.com", "Chrome"); return }
                 cmd.contains("termux") -> { openAppSmart("com.termux", null, "Termux"); return }
                 cmd.contains("telegram") -> { openAppSmart("org.telegram.messenger", null, "Telegram"); return }
                 cmd.contains("settings") -> { startActivity(Intent(Settings.ACTION_SETTINGS)); speak("Opening Settings"); return }
-                cmd.contains("flipkart") -> { openAppSmart("com.flipkart.android", "https://www.flipkart.com", "Flipkart"); return }
                 else -> {
                     val query = cmd.replace("open", "").replace("kholo", "").replace("chalu", "").replace("karo", "").trim()
                     if (query.isNotEmpty() && openAppByName(query)) return
                     speak("Yeh app open nahi ho paya.")
-                    statusText.text = "App not recognized: $query"
+                    statusText.text = "App not found: $query"
                     return
                 }
             }
@@ -486,11 +517,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 7. Ask Gemini AI for general questions (uses Private Key saved on phone)
+        // 7. Ask Gemini AI
         askGemini(cmd)
     }
 
-    private fun askGemini(question: String) {
+    private fun askGemini(question: String, fallback: Boolean = false) {
         val apiKey = getApiKey()
         if (apiKey.isEmpty()) {
             statusText.text = "API Key not set"
@@ -498,7 +529,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
-        statusText.text = "Thinking..."
+        val modelName = if (fallback) "gemini-2.5-flash" else "gemini-4-hydrogen"
+        statusText.text = if (fallback) "Retrying with backup model..." else "Thinking..."
+
         thread {
             try {
                 val endpoint = URL("https://generativelanguage.googleapis.com/v1beta/interactions")
@@ -512,7 +545,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
 
                 val body = JSONObject().apply {
-                    put("model", "gemini-4-hydrogen")
+                    put("model", modelName)
                     put("input", "Reply in short, clear Hinglish (1-2 sentences max) suitable for voice output. If you cannot do the task directly, clearly say 'Nahi ho payega'. User said: $question")
                 }
 
@@ -528,10 +561,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusText.text = reply
                         speak(reply)
                     }
+                } else if (code == 503 && !fallback) {
+                    askGemini(question, fallback = true)
                 } else {
-                    val shortErr = responseText.take(80).replace("\n", " ")
                     runOnUiThread {
-                        statusText.text = "AI error ($code): $shortErr"
+                        statusText.text = "AI error ($code)"
                         speak("Yeh kaam abhi nahi ho paya, error $code.")
                     }
                 }
@@ -547,27 +581,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun extractReplyText(raw: String): String {
         return try {
             val json = JSONObject(raw)
-            when {
-                json.has("output_text") -> json.getString("output_text").trim()
-                json.has("text") -> json.getString("text").trim()
-                json.has("outputs") -> {
-                    val arr = json.getJSONArray("outputs")
-                    arr.getJSONObject(arr.length() - 1).optString("text", raw.take(120)).trim()
-                }
-                json.has("candidates") -> {
-                    json.getJSONArray("candidates")
-                        .getJSONObject(0)
-                        .getJSONObject("content")
-                        .getJSONArray("parts")
-                        .getJSONObject(0)
-                        .getString("text")
-                        .trim()
-                }
-                else -> raw.take(120)
-            }
+            val found = findTextInJson(json)
+            if (!found.isNullOrBlank()) found.trim() else "Jawab parse nahi ho paya."
         } catch (e: Exception) {
-            raw.take(120)
+            "Response samajh nahi aaya."
         }
+    }
+
+    private fun findTextInJson(obj: Any?): String? {
+        when (obj) {
+            is JSONObject -> {
+                if (obj.has("text") && obj.opt("text") is String) {
+                    val t = obj.optString("text").trim()
+                    if (t.isNotEmpty()) return t
+                }
+                if (obj.has("output_text") && obj.opt("output_text") is String) {
+                    val t = obj.optString("output_text").trim()
+                    if (t.isNotEmpty()) return t
+                }
+                val preferredKeys = listOf("outputs", "output", "steps", "messages", "content", "parts", "candidates", "response")
+                for (k in preferredKeys) {
+                    if (obj.has(k)) {
+                        val res = findTextInJson(obj.opt(k))
+                        if (!res.isNullOrBlank()) return res
+                    }
+                }
+            }
+            is JSONArray -> {
+                for (i in obj.length() - 1 downTo 0) {
+                    val res = findTextInJson(obj.opt(i))
+                    if (!res.isNullOrBlank()) return res
+                }
+            }
+        }
+        return null
     }
 
     private fun tryCalculate(cmd: String): String? {
@@ -597,6 +644,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts.language = Locale("en", "IN")
+            val savedVoice = getSharedPreferences("jarvis_secure", Context.MODE_PRIVATE)
+                .getString("tts_voice_name", null)
+            if (savedVoice != null) {
+                tts.voices?.firstOrNull { it.name == savedVoice }?.let { tts.voice = it }
+            }
         }
     }
 
